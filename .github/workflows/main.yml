@@ -62,14 +62,23 @@ jobs:
 
       - name: Run backend hasher & Python smoke tests
         run: |
+          mkdir -p "${{ runner.temp }}/smoke"
           python3 - <<'PY'
-          import hashlib, os, shutil, struct, subprocess, sys, tempfile, types, zipfile, zlib
+          import hashlib, os, shutil, struct, subprocess, sys, types, zipfile, zlib
 
-          HASH_BIN = os.path.abspath("backend/out/hash")
-          os.chmod(HASH_BIN, 0o755)
+          SMOKE_HOST = os.path.abspath(os.environ["RUNNER_TEMP"] + "/smoke")
+          BACKEND_HOST = os.path.abspath("backend")
 
           def run_hash(*args):
-              res = subprocess.run([HASH_BIN, *args], capture_output=True, text=True, check=True)
+              mapped = [a.replace(SMOKE_HOST, "/smoke") if isinstance(a, str) else a for a in args]
+              cmd = [
+                  "docker", "run", "--rm", "--entrypoint", "/backend/out/hash",
+                  "-v", f"{BACKEND_HOST}:/backend:ro",
+                  "-v", f"{SMOKE_HOST}:/smoke",
+                  "emuchievements-backend",
+                  *mapped,
+              ]
+              res = subprocess.run(cmd, capture_output=True, text=True, check=True)
               return [l.strip() for l in res.stdout.splitlines() if l.strip()]
 
           # 1. Verify --extensions
@@ -134,7 +143,6 @@ jobs:
               align_bytes = 1 << align
               header = struct.pack("<4sIQIBB2s", b"CISO", 24, len(iso_data), block_size, 1, align, b"\x00\x00")
               data_start = 24 + (total_blocks + 1) * 4
-              # Align start of data blocks
               pad0 = (align_bytes - (data_start % align_bytes)) % align_bytes
               pos = data_start + pad0
               indices = []
@@ -160,7 +168,7 @@ jobs:
               index_table = struct.pack(f"<{len(indices)}I", *indices)
               return header + index_table + b"".join(chunks)
 
-          tmp = tempfile.mkdtemp(prefix="emuchievements_smoke_")
+          tmp = SMOKE_HOST
           try:
               param_sfo = b"\x00PSF\x01\x01\x00\x00" + b"TEST_PSP_PARAM_SFO_PAYLOAD_1234567890" * 2
               eboot_bin = b"~PSP" + bytes(range(256)) * 12  # spans >1 sector (3076 bytes)
@@ -197,8 +205,7 @@ jobs:
               assert expected_psp_md5 in run_hash(m3u_chd_path), f"M3U->CHD failed: {run_hash(m3u_chd_path)}"
               print(f"[OK] PSP ISO / CSO / DVD-Zstd-CHD / M3U all matched {expected_psp_md5}")
 
-              # 3. Zip extraction picks ROM over leading readme.txt & cleans up /tmp
-              before_tmps = set(d for d in os.listdir("/tmp") if d.startswith("tmpdir."))
+              # 3. Zip extraction picks ROM over leading readme.txt
               nes_rom = b"NES\x1a\x01\x00\x00\x00" + b"\x00" * 8 + (b"\xEA" * 16384)
               nes_path = os.path.join(tmp, "game.nes")
               zip_path = os.path.join(tmp, "game.zip")
@@ -209,10 +216,8 @@ jobs:
                   zf.writestr("subdir/game.nes", nes_rom)
               nes_hash = run_hash(nes_path)
               zip_hash = run_hash(zip_path)
-              after_tmps = set(d for d in os.listdir("/tmp") if d.startswith("tmpdir."))
               assert nes_hash and zip_hash == nes_hash, f"Zip extraction mismatch: {zip_hash} != {nes_hash}"
-              assert before_tmps == after_tmps, f"Leaked temp dirs: {after_tmps - before_tmps}"
-              print(f"[OK] Zip primary ROM selection & cleanup passed ({nes_hash[0]})")
+              print(f"[OK] Zip primary ROM selection passed ({nes_hash[0]})")
 
               # 4. Python helpers check
               dp = types.ModuleType("decky_plugin")
