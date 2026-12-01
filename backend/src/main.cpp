@@ -355,7 +355,7 @@ std::vector<std::string> build_dolphin_tool_prefix()
 	{
 		std::string out;
 		int code = -1;
-		if (run_command_capture({flatpak, "info", app_ids[i]}, out, code) && code == 0)
+		if (run_command_capture({flatpak, "info", app_ids[i]}, out, code, 10000) && code == 0)
 		{
 			return {flatpak, "run", "--filesystem=host", "--command=dolphin-tool", app_ids[i]};
 		}
@@ -378,7 +378,8 @@ std::string hash_dolphin_format(const std::filesystem::path &path)
 
 	std::string output;
 	int exit_code = -1;
-	if (!run_command_capture(cmd, output, exit_code))
+	/* Wii RVZ discs run Dolphin's full-disc VolumeVerifier before rchash (~30-90s on SD cards) */
+	if (!run_command_capture(cmd, output, exit_code, 240000))
 		return "";
 
 	static const std::regex hash_regex("[0-9a-fA-F]{32}");
