@@ -227,9 +227,11 @@ jobs:
               sys.modules["decky_plugin"] = dp
               sys.path.insert(0, os.path.abspath("src/py"))
               import main as py_main
-              assert py_main._infer_console_id("/roms/psp/game.cso", "") == 41
+              assert py_main._infer_console_id("/roms/psp/game.chd", "") == 41
+              assert py_main._infer_console_id("/roms/psp/game.cso", "") is None
               assert py_main._infer_console_id("/roms/ps2/game.chd", "") == 21
-              assert py_main._infer_console_id("/roms/gc/game.rvz", "") == 16
+              assert py_main._infer_console_id("/roms/gc/game.iso", "") == 16
+              assert py_main._infer_console_id("/roms/gc/game.rvz", "") is None
               assert py_main._entries_look_like_console_rom(["readme.txt", "game.neo"]) is True
               print("[OK] Python bridge helper tests passed")
           finally:

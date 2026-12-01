@@ -53,6 +53,8 @@ interface HashRomResult
 {
 	hashes: string[];
 	hinted: boolean;
+	unavailable?: boolean;
+	timed_out?: boolean;
 }
 
 const ARCHIVE_ROM_REGEX = /\.(zip|7z)$/i;
@@ -843,19 +845,11 @@ export class AchievementManager implements Manager
 			return { gameId: null, hash: "", dirty };
 		}
 
-		if (!this.customIdsOverrides[app_id])
-		{
-			this.ids[app_id] = null;
-			this.customIdsOverrides[app_id] = {
-				name: shortcut.strDisplayName,
-				retro_achivement_game_id: null,
-			};
-		}
-
 		await this.ensureHashLibrary(false);
 
 		let md5 = "";
 		let gameId: number | undefined = undefined;
+		let romUnavailable = false;
 
 		if (shouldTryArcadeHash(rom, launchCommand))
 		{
@@ -904,16 +898,42 @@ export class AchievementManager implements Manager
 			};
 
 			const hintedRes = await call<[string, string, boolean], HashRomResult>("hash_rom", rom, launchCommand, true);
-			this.logger.debug(`${app_id} hash_rom (hinted=${hintedRes?.hinted}): `, hintedRes?.hashes);
-			await tryCandidates(hintedRes?.hashes ?? []);
-
-			// If a console hint did not yield a known RA game, retry with full auto-iteration
-			if (!gameId && hintedRes?.hinted)
+			this.logger.debug(`${app_id} hash_rom (hinted=${hintedRes?.hinted}, unavailable=${hintedRes?.unavailable}): `, hintedRes?.hashes);
+			if (hintedRes?.unavailable)
 			{
-				const fallbackRes = await call<[string, string, boolean], HashRomResult>("hash_rom", rom, launchCommand, false);
-				this.logger.debug(`${app_id} hash_rom fallback candidates: `, fallbackRes?.hashes);
-				await tryCandidates(fallbackRes?.hashes ?? []);
+				romUnavailable = true;
+			} else
+			{
+				await tryCandidates(hintedRes?.hashes ?? []);
+
+				// If a console hint did not yield a known RA game, retry with full auto-iteration
+				if (!gameId && hintedRes?.hinted)
+				{
+					const fallbackRes = await call<[string, string, boolean], HashRomResult>("hash_rom", rom, launchCommand, false);
+					this.logger.debug(`${app_id} hash_rom fallback candidates: `, fallbackRes?.hashes);
+					if (fallbackRes?.unavailable)
+					{
+						romUnavailable = true;
+					} else
+					{
+						await tryCandidates(fallbackRes?.hashes ?? []);
+					}
+				}
 			}
+		}
+
+		if (romUnavailable)
+		{
+			flog("warn", `Skipping cache update for app ${app_id} ("${shortcut.strDisplayName}"): ROM not accessible at ${rom}`);
+			return { gameId: null, hash: "", dirty: false };
+		}
+
+		if (!this.customIdsOverrides[app_id])
+		{
+			this.customIdsOverrides[app_id] = {
+				name: shortcut.strDisplayName,
+				retro_achivement_game_id: null,
+			};
 		}
 
 		if (!md5 || !gameId)
@@ -922,6 +942,7 @@ export class AchievementManager implements Manager
 			return { gameId: null, hash: md5 || "", dirty: true };
 		}
 
+		flog("info", `Matched app ${app_id} ("${shortcut.strDisplayName}") -> RA game ${gameId} (md5=${md5})`);
 		this.ids[app_id] = gameId;
 		this.customIdsOverrides[app_id].name = shortcut.strDisplayName;
 		this.customIdsOverrides[app_id].retro_achivement_game_id = gameId;

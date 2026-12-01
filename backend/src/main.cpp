@@ -1,5 +1,8 @@
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
+#include <chrono>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -7,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <poll.h>
 #include <regex>
 #include <set>
 #include <string>
@@ -151,7 +155,7 @@ std::vector<std::string> hash_with_rcheevos(const std::filesystem::path &path, u
 	return hashes;
 }
 
-bool run_command_capture(const std::vector<std::string> &args, std::string &output, int &exit_code)
+bool run_command_capture(const std::vector<std::string> &args, std::string &output, int &exit_code, int timeout_ms = 25000)
 {
 	output.clear();
 	exit_code = -1;
@@ -172,6 +176,7 @@ bool run_command_capture(const std::vector<std::string> &args, std::string &outp
 
 	if (pid == 0)
 	{
+		setpgid(0, 0);
 		close(pipefd[0]);
 		dup2(pipefd[1], STDOUT_FILENO);
 		close(pipefd[1]);
@@ -194,11 +199,76 @@ bool run_command_capture(const std::vector<std::string> &args, std::string &outp
 	}
 
 	close(pipefd[1]);
+	int flags = fcntl(pipefd[0], F_GETFL, 0);
+	if (flags >= 0)
+		fcntl(pipefd[0], F_SETFL, flags | O_NONBLOCK);
+
+	auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+	bool timed_out = false;
 	char buf[512];
-	ssize_t n;
-	while ((n = read(pipefd[0], buf, sizeof(buf))) > 0)
-		output.append(buf, static_cast<size_t>(n));
+
+	for (;;)
+	{
+		auto now = std::chrono::steady_clock::now();
+		if (now >= deadline)
+		{
+			timed_out = true;
+			break;
+		}
+		int remaining = static_cast<int>(
+			std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count()
+		);
+		struct pollfd pfd;
+		pfd.fd = pipefd[0];
+		pfd.events = POLLIN;
+		pfd.revents = 0;
+
+		int pr = poll(&pfd, 1, std::max(1, remaining));
+		if (pr == 0)
+		{
+			timed_out = true;
+			break;
+		}
+		if (pr < 0)
+		{
+			if (errno == EINTR)
+				continue;
+			break;
+		}
+
+		if (pfd.revents & (POLLIN | POLLHUP))
+		{
+			ssize_t n = read(pipefd[0], buf, sizeof(buf));
+			if (n > 0)
+			{
+				output.append(buf, static_cast<size_t>(n));
+			}
+			else if (n == 0)
+			{
+				break;
+			}
+			else if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)
+			{
+				break;
+			}
+		}
+		else if (pfd.revents & (POLLERR | POLLNVAL))
+		{
+			break;
+		}
+	}
+
 	close(pipefd[0]);
+
+	if (timed_out)
+	{
+		/* Terminate the child process group (including flatpak/dolphin-tool) */
+		kill(-pid, SIGKILL);
+		kill(pid, SIGKILL);
+		int status = 0;
+		waitpid(pid, &status, 0);
+		return false;
+	}
 
 	int status = 0;
 	if (waitpid(pid, &status, 0) < 0)

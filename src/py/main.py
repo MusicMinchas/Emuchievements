@@ -143,6 +143,12 @@ CONSOLE_FOLDER_HINTS = {
 
 LIBRETRO_CORE_RE = re.compile(r"([a-z0-9_-]+)_libretro", re.IGNORECASE)
 
+# Only hint console IDs for genuinely multi-console formats.
+# Single-console / container-dispatched formats (.cso, .rvz, .gcz, .wbfs, .wia,
+# .ciso, .gcm, .pbp, carts) already dispatch directly without needing a hint.
+MULTI_CONSOLE_EXTENSIONS = {".chd", ".iso", ".cue", ".bin", ".m3u"}
+HASH_TIMEOUT_SECONDS = 30
+
 DISC_DESCRIPTOR_EXTENSIONS = {".cue", ".gdi", ".m3u"}
 
 ARCHIVE_SIDECAR_EXTENSIONS = {
@@ -266,6 +272,10 @@ def _is_console_folder_path(path: str) -> bool:
 
 
 def _infer_console_id(path: str, launch_command: str = "") -> Optional[int]:
+	ext = os.path.splitext(path)[1].lower()
+	if ext not in MULTI_CONSOLE_EXTENSIONS:
+		return None
+
 	if launch_command:
 		core_match = LIBRETRO_CORE_RE.search(launch_command)
 		if core_match:
@@ -297,6 +307,7 @@ def _run_hash_binary_sync(hash_bin: str, path: str, console_id: Optional[int] = 
 		capture_output=True,
 		text=True,
 		check=True,
+		timeout=HASH_TIMEOUT_SECONDS,
 	)
 	hashes: List[str] = []
 	for line in result.stdout.splitlines():
@@ -457,6 +468,10 @@ class Plugin:
 			raise
 
 	async def hash_rom(self, path: str, launch_command: str = "", use_hint: bool = True) -> dict:
+		if not os.path.isfile(path):
+			logger.warning(f"ROM file not accessible (drive unmounted or moved?): {path}")
+			return {"hashes": [], "hinted": False, "unavailable": True}
+
 		console_id = _infer_console_id(path, launch_command) if use_hint else None
 		logger.debug(f"Hashing ROM: {path} (console_hint={console_id})")
 		try:
@@ -464,13 +479,16 @@ class Plugin:
 			loop = asyncio.get_running_loop()
 			hashes = await loop.run_in_executor(None, _run_hash_binary_sync, hash_bin, path, console_id)
 			logger.debug(f"Hash candidates for {path} (hint={console_id}): {hashes}")
-			return {"hashes": hashes, "hinted": console_id is not None}
+			return {"hashes": hashes, "hinted": console_id is not None, "unavailable": False}
+		except subprocess.TimeoutExpired:
+			logger.warning(f"Timed out hashing ROM after {HASH_TIMEOUT_SECONDS}s: {path}")
+			return {"hashes": [], "hinted": False, "unavailable": False, "timed_out": True}
 		except subprocess.CalledProcessError as e:
 			logger.error(f"Error hashing ROM {path}: exit {e.returncode}, stderr: {e.stderr.strip()}")
-			return {"hashes": [], "hinted": console_id is not None}
+			return {"hashes": [], "hinted": console_id is not None, "unavailable": False}
 		except Exception as e:
 			logger.error(f"Error hashing ROM {path}: {e}")
-			return {"hashes": [], "hinted": console_id is not None}
+			return {"hashes": [], "hinted": console_id is not None, "unavailable": False}
 
 	async def hash_arcade(self, path: str) -> str:
 		arcade_hash = _compute_arcade_hash(path)
