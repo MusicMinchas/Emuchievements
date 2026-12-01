@@ -393,7 +393,7 @@ export class AchievementManager implements Manager
 
 	public onAchievementsUpdated?: (appId: number, fetched: FetchedAchievements) => void;
 
-	private throttle = throttledQueue(4, 1000, true);
+	private throttle = throttledQueue(2, 1000, true);
 
 	private getMappedGameId(appId: number): number | null | undefined
 	{

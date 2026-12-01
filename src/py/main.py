@@ -12,14 +12,20 @@ import zipfile
 from typing import Any, Dict, List, Optional
 import decky_plugin
 
-logging.basicConfig(
-	filename="/tmp/emuchievements.log",
-	format='[Emuchievements] %(asctime)s %(levelname)s %(message)s',
-	filemode='w+',
-	force=True
-)
-logger = logging.getLogger()
-logger.setLevel(logging.DEBUG)  # can be changed to logging.DEBUG for debugging issues
+logger = getattr(decky_plugin, "logger", None)
+if logger is None:
+	logger = logging.getLogger("Emuchievements")
+	log_file = getattr(decky_plugin, "DECKY_PLUGIN_LOG", None)
+	if not log_file:
+		log_dir = getattr(decky_plugin, "DECKY_PLUGIN_LOG_DIR", None)
+		if log_dir:
+			os.makedirs(log_dir, exist_ok=True)
+			log_file = os.path.join(log_dir, "emuchievements.log")
+	if log_file and not logger.handlers:
+		handler = logging.FileHandler(log_file, encoding="utf-8")
+		handler.setFormatter(logging.Formatter('[Emuchievements] %(asctime)s %(levelname)s %(message)s'))
+		logger.addHandler(handler)
+logger.setLevel(logging.DEBUG)
 
 ARCHIVE_EXTENSIONS = {".zip", ".7z"}
 
