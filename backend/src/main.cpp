@@ -150,26 +150,10 @@ std::vector<std::string> hash_with_rcheevos(const std::filesystem::path &path, u
 
 std::vector<std::string> hash_nod_format(const std::filesystem::path &path, uint32_t console_id)
 {
-	uint32_t target_console = console_id;
-	if (target_console == 0)
-		target_console = rc_hash_nod_detect_console(path.c_str());
-
-	if (target_console != RC_CONSOLE_GAMECUBE && target_console != RC_CONSOLE_WII)
-		return {};
-
-	std::vector<std::string> hashes;
-	std::unordered_set<std::string> seen;
-
-	rc_hash_iterator_t iterator;
-	rc_hash_initialize_iterator(&iterator, path.c_str(), nullptr, 0);
-	rc_hash_get_nod_filereader(&iterator.callbacks.filereader);
-
-	char buf[33] = {0};
-	if (rc_hash_generate(buf, target_console, &iterator))
-		add_unique_hash(hashes, seen, buf);
-
-	rc_hash_destroy_iterator(&iterator);
-	return hashes;
+	std::string h = hash_nod_file(path.c_str(), console_id);
+	if (!h.empty())
+		return {std::move(h)};
+	return {};
 }
 
 bool is_nod_container_ext(const std::string &ext)

@@ -2,15 +2,11 @@
 #define HASHNOD_H
 
 #include <cstdint>
+#include <string>
 
-#include "rc_hash.h"
-
-/* Populates reader with a nod-backed rc_hash_filereader_t for GameCube/Wii disc
- * containers (.rvz, .wia, .gcz, .wbfs, .ciso, .gcm, .tgc). */
-void rc_hash_get_nod_filereader(rc_hash_filereader_t *reader);
-
-/* Inspects a GameCube/Wii disc image via nod and returns RC_CONSOLE_GAMECUBE,
- * RC_CONSOLE_WII, or 0 if not a valid Nintendo optical disc. */
-uint32_t rc_hash_nod_detect_console(const char *path);
+/* Opens a GameCube/Wii disc container (.rvz, .wia, .gcz, .wbfs, .ciso, .gcm, .tgc)
+ * ONCE via nod, auto-detects GC vs Wii when console_id == 0, and returns the
+ * lowercase 32-char RetroAchievements MD5 hash (or empty string on failure). */
+std::string hash_nod_file(const char *path, uint32_t console_id);
 
 #endif /* HASHNOD_H */

@@ -1,10 +1,12 @@
 #include "HashNOD.h"
 
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 
 #include "nod.h"
 #include "rc_consoles.h"
+#include "rc_hash.h"
 
 namespace
 {
@@ -16,6 +18,9 @@ struct NodFileHandle
 	NodHandle *disc = nullptr;
 	int64_t pos = 0;
 };
+
+/* Pre-opened handle handoff so we only call nod_disc_open() once per file */
+NodHandle *g_preopened_disc = nullptr;
 
 NodDiscOptions make_default_options()
 {
@@ -32,10 +37,19 @@ void *nod_filereader_open(const char *path_utf8)
 	if (!path_utf8 || path_utf8[0] == '\0')
 		return nullptr;
 
-	NodDiscOptions opts = make_default_options();
 	NodHandle *disc = nullptr;
-	if (nod_disc_open(path_utf8, &opts, &disc) != NOD_RESULT_OK || !disc)
-		return nullptr;
+	if (g_preopened_disc)
+	{
+		disc = g_preopened_disc;
+		g_preopened_disc = nullptr;
+		nod_seek(disc, 0, 0);
+	}
+	else
+	{
+		NodDiscOptions opts = make_default_options();
+		if (nod_disc_open(path_utf8, &opts, &disc) != NOD_RESULT_OK || !disc)
+			return nullptr;
+	}
 
 	auto *handle = new NodFileHandle();
 	handle->disc = disc;
@@ -111,40 +125,63 @@ void nod_filereader_close(void *file_handle)
 }
 } // namespace
 
-void rc_hash_get_nod_filereader(rc_hash_filereader_t *reader)
-{
-	if (!reader)
-		return;
-	std::memset(reader, 0, sizeof(*reader));
-	reader->open = nod_filereader_open;
-	reader->seek = nod_filereader_seek;
-	reader->tell = nod_filereader_tell;
-	reader->read = nod_filereader_read;
-	reader->close = nod_filereader_close;
-}
-
-uint32_t rc_hash_nod_detect_console(const char *path)
+std::string hash_nod_file(const char *path, uint32_t console_id)
 {
 	if (!path || path[0] == '\0')
-		return 0;
+		return {};
 
 	NodDiscOptions opts = make_default_options();
 	NodHandle *disc = nullptr;
 	if (nod_disc_open(path, &opts, &disc) != NOD_RESULT_OK || !disc)
-		return 0;
+		return {};
 
-	NodDiscHeader hdr;
-	std::memset(&hdr, 0, sizeof(hdr));
-	NodResult res = nod_disc_header(disc, &hdr);
-	nod_free(disc);
+	uint32_t target_console = console_id;
+	if (target_console == 0)
+	{
+		NodDiscHeader hdr;
+		std::memset(&hdr, 0, sizeof(hdr));
+		if (nod_disc_header(disc, &hdr) == NOD_RESULT_OK)
+		{
+			if (std::memcmp(hdr.wii_magic, kWiiMagic, sizeof(kWiiMagic)) == 0)
+				target_console = RC_CONSOLE_WII;
+			else if (std::memcmp(hdr.gcn_magic, kGcnMagic, sizeof(kGcnMagic)) == 0)
+				target_console = RC_CONSOLE_GAMECUBE;
+		}
+	}
 
-	if (res != NOD_RESULT_OK)
-		return 0;
+	if (target_console != RC_CONSOLE_GAMECUBE && target_console != RC_CONSOLE_WII)
+	{
+		nod_free(disc);
+		return {};
+	}
 
-	if (std::memcmp(hdr.wii_magic, kWiiMagic, sizeof(kWiiMagic)) == 0)
-		return RC_CONSOLE_WII;
-	if (std::memcmp(hdr.gcn_magic, kGcnMagic, sizeof(kGcnMagic)) == 0)
-		return RC_CONSOLE_GAMECUBE;
+	g_preopened_disc = disc;
 
-	return 0;
+	rc_hash_iterator_t iterator;
+	rc_hash_initialize_iterator(&iterator, path, nullptr, 0);
+	std::memset(&iterator.callbacks.filereader, 0, sizeof(iterator.callbacks.filereader));
+	iterator.callbacks.filereader.open = nod_filereader_open;
+	iterator.callbacks.filereader.seek = nod_filereader_seek;
+	iterator.callbacks.filereader.tell = nod_filereader_tell;
+	iterator.callbacks.filereader.read = nod_filereader_read;
+	iterator.callbacks.filereader.close = nod_filereader_close;
+
+	char buf[33] = {0};
+	int ok = rc_hash_generate(buf, target_console, &iterator);
+	rc_hash_destroy_iterator(&iterator);
+
+	/* Release if rcheevos returned early without invoking open() */
+	if (g_preopened_disc)
+	{
+		nod_free(g_preopened_disc);
+		g_preopened_disc = nullptr;
+	}
+
+	if (!ok || buf[0] == '\0')
+		return {};
+
+	std::string out(buf);
+	for (auto &c : out)
+		c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+	return (out.size() == 32) ? out : std::string{};
 }
