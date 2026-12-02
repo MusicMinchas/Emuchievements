@@ -147,9 +147,7 @@ LIBRETRO_CORE_RE = re.compile(r"([a-z0-9_-]+)_libretro", re.IGNORECASE)
 # Single-console / container-dispatched formats (.cso, .rvz, .gcz, .wbfs, .wia,
 # .ciso, .gcm, .pbp, carts) already dispatch directly without needing a hint.
 MULTI_CONSOLE_EXTENSIONS = {".chd", ".iso", ".cue", ".bin", ".m3u"}
-DOLPHIN_EXTENSIONS = {".rvz", ".gcz", ".wbfs", ".wia", ".ciso"}
 HASH_TIMEOUT_SECONDS = 30
-DOLPHIN_HASH_TIMEOUT_SECONDS = 250
 
 DISC_DESCRIPTOR_EXTENSIONS = {".cue", ".gdi", ".m3u"}
 
@@ -293,7 +291,7 @@ def _infer_console_id(path: str, launch_command: str = "") -> Optional[int]:
 	return None
 
 
-def _run_hash_binary_sync(hash_bin: str, path: str, console_id: Optional[int] = None, timeout: int = HASH_TIMEOUT_SECONDS) -> List[str]:
+def _run_hash_binary_sync(hash_bin: str, path: str, console_id: Optional[int] = None) -> List[str]:
 	# Fix PyInstaller Library Issue as Per: https://github.com/xXJSONDeruloXx/Decky-Framegen/
 	clean_env = os.environ.copy()
 	clean_env["LD_LIBRARY_PATH"] = ""
@@ -309,7 +307,7 @@ def _run_hash_binary_sync(hash_bin: str, path: str, console_id: Optional[int] = 
 		capture_output=True,
 		text=True,
 		check=True,
-		timeout=timeout,
+		timeout=HASH_TIMEOUT_SECONDS,
 	)
 	hashes: List[str] = []
 	for line in result.stdout.splitlines():
@@ -401,7 +399,6 @@ class Plugin:
 	_hashlibrary: Optional[Dict[str, int]] = None
 	_hashlibrary_fetched_at: float = 0.0
 	_supported_extensions: Optional[List[str]] = None
-	_dolphin_semaphore: Optional[asyncio.Semaphore] = None
 
 	async def start_write_config(self, length, packet_size = 1000) -> None:
 		Plugin.buffer = ""
@@ -475,25 +472,16 @@ class Plugin:
 			logger.warning(f"ROM file not accessible (drive unmounted or moved?): {path}")
 			return {"hashes": [], "hinted": False, "unavailable": True}
 
-		ext = os.path.splitext(path)[1].lower()
-		is_dolphin = ext in DOLPHIN_EXTENSIONS
-		timeout = DOLPHIN_HASH_TIMEOUT_SECONDS if is_dolphin else HASH_TIMEOUT_SECONDS
 		console_id = _infer_console_id(path, launch_command) if use_hint else None
 		logger.debug(f"Hashing ROM: {path} (console_hint={console_id})")
 		try:
 			hash_bin = os.path.join(decky_plugin.DECKY_PLUGIN_DIR, "backend", "hash")
 			loop = asyncio.get_running_loop()
-			if is_dolphin:
-				if Plugin._dolphin_semaphore is None:
-					Plugin._dolphin_semaphore = asyncio.Semaphore(1)
-				async with Plugin._dolphin_semaphore:
-					hashes = await loop.run_in_executor(None, _run_hash_binary_sync, hash_bin, path, console_id, timeout)
-			else:
-				hashes = await loop.run_in_executor(None, _run_hash_binary_sync, hash_bin, path, console_id, timeout)
+			hashes = await loop.run_in_executor(None, _run_hash_binary_sync, hash_bin, path, console_id)
 			logger.debug(f"Hash candidates for {path} (hint={console_id}): {hashes}")
 			return {"hashes": hashes, "hinted": console_id is not None, "unavailable": False}
 		except subprocess.TimeoutExpired:
-			logger.warning(f"Timed out hashing ROM after {timeout}s: {path}")
+			logger.warning(f"Timed out hashing ROM after {HASH_TIMEOUT_SECONDS}s: {path}")
 			return {"hashes": [], "hinted": False, "unavailable": False, "timed_out": True}
 		except subprocess.CalledProcessError as e:
 			logger.error(f"Error hashing ROM {path}: exit {e.returncode}, stderr: {e.stderr.strip()}")
