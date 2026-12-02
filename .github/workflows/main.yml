@@ -329,15 +329,21 @@ jobs:
               print(f"[OK] Wii (decrypted) ISO / RVZ(zstd) / WBFS / M3U all matched {wii_expected[0]}", flush=True)
 
               # Encrypted Wii ISO -> RVZ (zstd) & WBFS (verifies AES decrypt->RVZ->AES re-encrypt matches raw ISO!)
-              wii_enc = bytearray(wii_iso)
-              wii_enc[0x60] = 0  # has partition hashes
-              wii_enc[0x61] = 0  # encrypted partition clusters
+              # First normalize through RVZ->ISO so the fixture has valid SHA-1 H0/H1/H2/H3 hashes and AES-128-CBC clusters.
+              wii_enc_seed = bytearray(wii_iso)
+              wii_enc_seed[0x60] = 0  # has partition hashes
+              wii_enc_seed[0x61] = 0  # encrypted partition clusters
               for cluster in range(32):
                   base = 0xD0000 + cluster * 0x8000
-                  wii_enc[base + 0x400:base + 0x400 + 64] = bytes(((cluster * 17 + i) & 0xFF) for i in range(64))
+                  wii_enc_seed[base + 0x400:base + 0x400 + 64] = bytes(((cluster * 17 + i) & 0xFF) for i in range(64))
+              wii_enc_seed_iso = os.path.join(tmp, "test_wii_seed.iso")
+              wii_enc_seed_rvz = os.path.join(tmp, "test_wii_seed.rvz")
               wii_enc_iso = os.path.join(tmp, "test_wii_enc.iso")
-              with open(wii_enc_iso, "wb") as f:
-                  f.write(wii_enc)
+              with open(wii_enc_seed_iso, "wb") as f:
+                  f.write(wii_enc_seed)
+              run_nodtool("convert", wii_enc_seed_iso, wii_enc_seed_rvz, "-c", "zstd:5")
+              run_nodtool("convert", wii_enc_seed_rvz, wii_enc_iso)
+
               wii_enc_expected = run_hash("--console", "19", wii_enc_iso)
               assert len(wii_enc_expected) == 1 and wii_enc_expected != wii_expected, (
                   f"Encrypted Wii ISO failed: {wii_enc_expected}"
