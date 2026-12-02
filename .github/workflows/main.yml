@@ -297,6 +297,9 @@ jobs:
               struct.pack_into(">I", wii_iso, 0x4E000, 1)
               # Partition 0 header at 0x50000 (minimal ticket + TMD + data range; data_offset=0x80000 avoids 0x40000!)
               struct.pack_into(">I", wii_iso, 0x50000, 0x00010001)  # ticket sig type
+              issuer = b"Root-CA00000001-XS00000003\x00"
+              wii_iso[0x50000 + 0x140:0x50000 + 0x140 + len(issuer)] = issuer
+              wii_iso[0x50000 + 0x1BF:0x50000 + 0x1CF] = bytes(range(1, 17))  # title_key
               struct.pack_into(">II", wii_iso, 0x50000 + 0x2A4, 0x208, 0x2C0 >> 2)  # tmd size/offset
               struct.pack_into(">II", wii_iso, 0x50000 + 0x2AC, 0x0, 0x4E0 >> 2)    # cert size/offset
               struct.pack_into(">I", wii_iso, 0x50000 + 0x2B4, 0x8000 >> 2)         # h3 offset
@@ -322,7 +325,21 @@ jobs:
               with open(wii_m3u, "w") as f:
                   f.write("test_wii.rvz\n")
               assert run_hash(wii_m3u) == wii_expected, f"Wii M3U->RVZ mismatch: {run_hash(wii_m3u)}"
-              print(f"[OK] Wii ISO / RVZ(zstd) / WBFS / M3U all matched {wii_expected[0]}", flush=True)
+              print(f"[OK] Wii (decrypted) ISO / RVZ(zstd) / WBFS / M3U all matched {wii_expected[0]}", flush=True)
+
+              # Encrypted Wii ISO -> RVZ (zstd) & WBFS (verifies AES re-encryption matches raw encrypted ISO!)
+              wii_enc_iso = os.path.join(tmp, "test_wii_enc.iso")
+              run_nodtool("convert", "--encrypt", wii_iso_path, wii_enc_iso)
+              wii_enc_expected = run_hash("--console", "19", wii_enc_iso)
+              assert len(wii_enc_expected) == 1 and wii_enc_expected != wii_expected, (
+                  f"Encrypted Wii ISO failed: {wii_enc_expected}"
+              )
+              for fname, extra in [("test_wii_enc.rvz", ["-c", "zstd:5"]), ("test_wii_enc.wbfs", [])]:
+                  out_p = os.path.join(tmp, fname)
+                  run_nodtool("convert", wii_enc_iso, out_p, *extra)
+                  got = run_hash(out_p)
+                  assert got == wii_enc_expected, f"Encrypted Wii {fname} mismatch: {got} != {wii_enc_expected}"
+              print(f"[OK] Wii (encrypted) ISO / RVZ(zstd) / WBFS all matched {wii_enc_expected[0]}", flush=True)
 
               # 4. Python helpers check
               dp = types.ModuleType("decky_plugin")
