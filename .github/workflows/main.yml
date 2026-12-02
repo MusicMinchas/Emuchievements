@@ -85,11 +85,11 @@ jobs:
                   "emuchievements-backend",
                   *mapped,
               ]
-              res = subprocess.run(cmd, capture_output=True, text=True, check=True)
+              res = subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=30)
               return [l.strip() for l in res.stdout.splitlines() if l.strip()]
 
           def run_nodtool(*args):
-              subprocess.run([os.path.join(SMOKE_HOST, "nodtool"), *args], check=True)
+              subprocess.run([os.path.join(SMOKE_HOST, "nodtool"), *args], check=True, timeout=60)
 
           # 1. Verify --extensions
           exts = set(run_hash("--extensions"))
@@ -280,7 +280,7 @@ jobs:
               with open(gc_m3u, "w") as f:
                   f.write("test_gc_zstd.rvz\n")
               assert run_hash(gc_m3u) == gc_expected, f"GC M3U->RVZ mismatch: {run_hash(gc_m3u)}"
-              print(f"[OK] GameCube ISO / RVZ(zstd,lzma,bzip2) / WIA / GCZ / CISO / M3U all matched {gc_expected[0]}")
+              print(f"[OK] GameCube ISO / RVZ(zstd,lzma,bzip2) / WIA / GCZ / CISO / M3U all matched {gc_expected[0]}", flush=True)
 
               # Wii ISO (decrypted) -> RVZ (zstd), WBFS, M3U
               wii_iso = bytearray(4 * 1024 * 1024)
@@ -295,18 +295,18 @@ jobs:
               struct.pack_into(">II", wii_iso, 0x40020, 0x50000 >> 2, 0)
               # Region code at 0x4E000
               struct.pack_into(">I", wii_iso, 0x4E000, 1)
-              # Partition 0 header at 0x50000 (minimal ticket + TMD + data range)
+              # Partition 0 header at 0x50000 (minimal ticket + TMD + data range; data_offset=0x80000 avoids 0x40000!)
               struct.pack_into(">I", wii_iso, 0x50000, 0x00010001)  # ticket sig type
               struct.pack_into(">II", wii_iso, 0x50000 + 0x2A4, 0x208, 0x2C0 >> 2)  # tmd size/offset
               struct.pack_into(">II", wii_iso, 0x50000 + 0x2AC, 0x0, 0x4E0 >> 2)    # cert size/offset
               struct.pack_into(">I", wii_iso, 0x50000 + 0x2B4, 0x8000 >> 2)         # h3 offset
-              struct.pack_into(">II", wii_iso, 0x50000 + 0x2B8, 0x20000 >> 2, 0x100000 >> 2)  # data offset/size
+              struct.pack_into(">II", wii_iso, 0x50000 + 0x2B8, 0x80000 >> 2, 0x100000 >> 2)  # data offset/size
               # Minimal TMD at 0x502C0
               struct.pack_into(">I", wii_iso, 0x502C0, 0x00010001)
               struct.pack_into(">H", wii_iso, 0x502C0 + 0x1DE, 1)  # num_contents = 1
-              # Populate partition data at both 0x20000 (rcheevos) and 0x70000 (nod partition data)
-              write_nintendo_partition(wii_iso, 0x20000, 2, b"RMCE01")
-              write_nintendo_partition(wii_iso, 0x70000, 2, b"RMCE01")
+              # Populate partition data at both 0x80000 (rcheevos) and 0xD0000 (0x50000 + 0x80000 for nod)
+              write_nintendo_partition(wii_iso, 0x80000, 2, b"RMCE01")
+              write_nintendo_partition(wii_iso, 0xD0000, 2, b"RMCE01")
               wii_iso_path = os.path.join(tmp, "test_wii.iso")
               with open(wii_iso_path, "wb") as f:
                   f.write(wii_iso)
@@ -322,7 +322,7 @@ jobs:
               with open(wii_m3u, "w") as f:
                   f.write("test_wii.rvz\n")
               assert run_hash(wii_m3u) == wii_expected, f"Wii M3U->RVZ mismatch: {run_hash(wii_m3u)}"
-              print(f"[OK] Wii ISO / RVZ(zstd) / WBFS / M3U all matched {wii_expected[0]}")
+              print(f"[OK] Wii ISO / RVZ(zstd) / WBFS / M3U all matched {wii_expected[0]}", flush=True)
 
               # 4. Python helpers check
               dp = types.ModuleType("decky_plugin")
