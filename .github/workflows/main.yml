@@ -60,17 +60,12 @@ jobs:
       - name: Install chdman for CHD smoke tests
         run: sudo apt-get update && sudo apt-get install -y mame-tools
 
-      - name: Build nodtool for GameCube/Wii RVZ smoke test fixtures
+      - name: Download nodtool for GameCube/Wii RVZ smoke test fixtures
         run: |
           mkdir -p "${{ runner.temp }}/smoke"
-          docker run --rm --entrypoint /bin/bash \
-            -v "${{ github.workspace }}/backend:/backend:ro" \
-            -v "${{ runner.temp }}/smoke:/smoke" \
-            emuchievements-backend -c '
-              set -e
-              cargo build --manifest-path /backend/src/nod/Cargo.toml -p nodtool --release --target-dir /tmp/nodtool-target
-              cp /tmp/nodtool-target/release/nodtool /smoke/nodtool
-            '
+          curl -fSL -o "${{ runner.temp }}/smoke/nodtool" \
+            "https://github.com/encounter/nod/releases/download/v2.0.0-alpha.12/nodtool-linux-x86_64"
+          chmod +x "${{ runner.temp }}/smoke/nodtool"
 
       - name: Run backend hasher & Python smoke tests
         run: |
@@ -94,14 +89,7 @@ jobs:
               return [l.strip() for l in res.stdout.splitlines() if l.strip()]
 
           def run_nodtool(*args):
-              mapped = [a.replace(SMOKE_HOST, "/smoke") if isinstance(a, str) else a for a in args]
-              cmd = [
-                  "docker", "run", "--rm", "--entrypoint", "/smoke/nodtool",
-                  "-v", f"{SMOKE_HOST}:/smoke",
-                  "emuchievements-backend",
-                  *mapped,
-              ]
-              subprocess.run(cmd, check=True)
+              subprocess.run([os.path.join(SMOKE_HOST, "nodtool"), *args], check=True)
 
           # 1. Verify --extensions
           exts = set(run_hash("--extensions"))
