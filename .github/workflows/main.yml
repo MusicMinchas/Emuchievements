@@ -310,6 +310,7 @@ jobs:
               # Populate partition data at both 0x80000 (rcheevos) and 0xD0000 (0x50000 + 0x80000 for nod)
               write_nintendo_partition(wii_iso, 0x80000, 2, b"RMCE01")
               write_nintendo_partition(wii_iso, 0xD0000, 2, b"RMCE01")
+              wii_iso[0xD0000 + 0x18:0xD0000 + 0x1C] = b"\x5D\x1C\x9E\xA3"
               wii_iso_path = os.path.join(tmp, "test_wii.iso")
               with open(wii_iso_path, "wb") as f:
                   f.write(wii_iso)
@@ -327,9 +328,16 @@ jobs:
               assert run_hash(wii_m3u) == wii_expected, f"Wii M3U->RVZ mismatch: {run_hash(wii_m3u)}"
               print(f"[OK] Wii (decrypted) ISO / RVZ(zstd) / WBFS / M3U all matched {wii_expected[0]}", flush=True)
 
-              # Encrypted Wii ISO -> RVZ (zstd) & WBFS (verifies AES re-encryption matches raw encrypted ISO!)
+              # Encrypted Wii ISO -> RVZ (zstd) & WBFS (verifies AES decrypt->RVZ->AES re-encrypt matches raw ISO!)
+              wii_enc = bytearray(wii_iso)
+              wii_enc[0x60] = 0  # has partition hashes
+              wii_enc[0x61] = 0  # encrypted partition clusters
+              for cluster in range(32):
+                  base = 0xD0000 + cluster * 0x8000
+                  wii_enc[base + 0x400:base + 0x400 + 64] = bytes(((cluster * 17 + i) & 0xFF) for i in range(64))
               wii_enc_iso = os.path.join(tmp, "test_wii_enc.iso")
-              run_nodtool("convert", "--encrypt", wii_iso_path, wii_enc_iso)
+              with open(wii_enc_iso, "wb") as f:
+                  f.write(wii_enc)
               wii_enc_expected = run_hash("--console", "19", wii_enc_iso)
               assert len(wii_enc_expected) == 1 and wii_enc_expected != wii_expected, (
                   f"Encrypted Wii ISO failed: {wii_enc_expected}"
