@@ -69,7 +69,7 @@ const Markdown: FC<MarkdownProps> = (props) =>
 const GeneralSettings: VFC = () =>
 {
 	const t = useTranslations();
-	const { settings, managers, fullRescan, loadingData } = useEmuchievementsState();
+	const { settings, fullRescan, loadingData } = useEmuchievementsState();
 	return (<div style={{
 		marginTop: '40px',
 		height: 'calc( 100% - 40px )',
@@ -94,19 +94,6 @@ const GeneralSettings: VFC = () =>
 						settings.general.store_category = checked;
 						await settings.writeSettings();
 					}}
-				/>
-			</PanelSectionRow>
-
-			<PanelSectionRow>
-				<ToggleField
-					label={t("settingsShowAchievementsPrefixes")}
-					checked={settings.general.show_achieved_state_prefixes ?? true}
-					onChange={async (checked) => {
-						settings.general.show_achieved_state_prefixes = checked;
-						await settings.writeSettings();
-						managers.achievementManager.reprocessLoadedAchievements();
-					}}
-					description={t('settingsShowAchievementsPrefixesDescription')}
 				/>
 			</PanelSectionRow>
 
