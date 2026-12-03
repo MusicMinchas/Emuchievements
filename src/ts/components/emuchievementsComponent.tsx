@@ -1,4 +1,4 @@
-import { VFC } from "react";
+import React, { CSSProperties, VFC } from "react";
 import
 {
 	ButtonItem,
@@ -10,23 +10,32 @@ import
 import { useEmuchievementsState } from "../hooks/achievementsContext";
 import { FaCog, FaGamepad, FaSync, FaTrash } from "react-icons/fa";
 import { useTranslations } from "../useTranslations";
-import React from "react";
-import { StyledButtonItem } from "./styleWrapper";
+
+const buttonContentStyle: CSSProperties = {
+	display: "inline-flex",
+	alignItems: "center",
+	justifyContent: "center",
+	gap: "8px",
+};
 
 export const SettingsButton: VFC = () =>
 {
 	const t = useTranslations();
 
 	return (
-		<StyledButtonItem onClick={() =>
-		{
-			Navigation.CloseSideMenus();
-			Navigation.Navigate("/emuchievements/settings");
-		}}
+		<ButtonItem
+			layout="below"
+			onClick={() =>
+			{
+				Navigation.CloseSideMenus();
+				Navigation.Navigate("/emuchievements/settings");
+			}}
 		>
-			<FaCog />
-			{t("settings")}
-		</StyledButtonItem>
+			<span style={buttonContentStyle}>
+				<FaCog />
+				<span>{t("settings")}</span>
+			</span>
+		</ButtonItem>
 	);
 };
 
@@ -36,14 +45,18 @@ export const RefreshButton: VFC = () =>
 	const { refresh } = useEmuchievementsState();
 
 	return (
-		<StyledButtonItem onClick={() =>
-		{
-			void refresh();
-		}}
+		<ButtonItem
+			layout="below"
+			onClick={() =>
+			{
+				void refresh();
+			}}
 		>
-			<FaSync />
-			{t("refresh")}
-		</StyledButtonItem>
+			<span style={buttonContentStyle}>
+				<FaSync />
+				<span>{t("refresh")}</span>
+			</span>
+		</ButtonItem>
 	);
 };
 
@@ -53,15 +66,19 @@ export const CacheButton: VFC = () =>
 	const { managers: { achievementManager } } = useEmuchievementsState();
 
 	return (
-		<StyledButtonItem onClick={() =>
-		{
-			achievementManager.clearCache();
-			void achievementManager.saveCache();
-		}}
+		<ButtonItem
+			layout="below"
+			onClick={() =>
+			{
+				achievementManager.clearCache();
+				void achievementManager.saveCache();
+			}}
 		>
-			<FaTrash />
-			{t("clear")}
-		</StyledButtonItem>
+			<span style={buttonContentStyle}>
+				<FaTrash />
+				<span>{t("clear")}</span>
+			</span>
+		</ButtonItem>
 	);
 };
 
@@ -78,15 +95,7 @@ export const GamesButton: VFC = () =>
 				Navigation.Navigate("/emuchievements/achievements");
 			}}
 		>
-			<span
-				style={{
-					display: "inline-flex",
-					alignItems: "center",
-					justifyContent: "center",
-					gap: "8px",
-					width: "100%",
-				}}
-			>
+			<span style={buttonContentStyle}>
 				<FaGamepad />
 				<span>{t("games")}</span>
 			</span>

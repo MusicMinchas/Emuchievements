@@ -252,6 +252,7 @@ export const GameListComponent: VFC = () =>
 				marginTop: "40px",
 				height: "calc(100% - 40px)",
 				overflowY: "auto",
+				overflowX: "hidden",
 				padding: "16px 28px 64px 28px",
 				boxSizing: "border-box",
 			}}
